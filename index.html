@@ -1211,7 +1211,7 @@ function dictateInto(ta, btn) {
 
 /* ---------- AI projektant: rozpoznanie elementów + dobór materiałów (Claude) ---------- */
 const AI_ERR = { not_granted: "Nie udzielono zgody na użycie Claude w tej aplikacji.", rate_limited: "Przekroczono limit zapytań do Claude – spróbuj za chwilę.", session_expired: "Sesja wygasła – zaloguj się ponownie w Claude.", sampling_disabled: "Claude nie jest dostępny dla tego konta.", images_unavailable: "Ta przeglądarka nie może wysłać zdjęć do Claude.", invalid_json: "AI zwróciło niepoprawną odpowiedź – spróbuj ponownie.", refused: "AI odmówiło przetworzenia tego zdjęcia.", upstream_error: "Błąd połączenia z Claude – spróbuj ponownie." };
-const aiMsg = e => (e && AI_ERR[e.code]) || (e && (e.message || e.code)) || String(e);
+const aiMsg = e => { if (!e) return "Nieznany błąd"; const base = AI_ERR[e.code]; const m = e.message && !/^[a-z_]+$/.test(e.message) ? e.message : ""; return base && m ? base.replace(/ – spróbuj.*$/, "") + ": " + m : base || m || e.code || String(e); };
 /* ---------- serwer własny (wersja do wdrożenia): /api/health, /api/llm, /api/image ---------- */
 async function detectServer() {
   if (!/^https?:/.test(location.protocol) || /claude\.ai|claudeusercontent|anthropic/.test(location.hostname)) return null;

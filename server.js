@@ -15,11 +15,23 @@ const CFG = () => ({
 });
 const counters = { day: "", images: 0, text: 0 };
 function bump(kind, limit) { const d = new Date().toISOString().slice(0, 10); if (counters.day !== d) { counters.day = d; counters.images = 0; counters.text = 0; } if (counters[kind] >= limit) return false; counters[kind]++; return true; }
-const err = (status, code, message) => ({ status, json: { error: { code, message } } });
+const err = (status, code, message) => { if (status >= 500 || status === 429) console.error(`[API] ${status} ${code}: ${message}`); return { status, json: { error: { code, message } } }; };
 const b64 = s => String(s || "").replace(/^data:[^,]+,/, "");
 
 async function handle(name, method, body, headers) {
   const c = CFG();
+  if (name === "health" && body && body.__test) {
+    if (c.password && body.__pass !== c.password) return err(401, "auth", "Dodaj do adresu &pass=TWOJE_HASLO");
+    const out = { anthropic: {}, image: {} };
+    for (const m of [c.modelDefault, c.modelComplex]) {
+      if (!c.anthropicKey) { out.anthropic[m] = "BRAK ANTHROPIC_API_KEY"; continue; }
+      try { const r = await fetch(c.anthropicBase + "/v1/messages", { method: "POST", headers: { "content-type": "application/json", "x-api-key": c.anthropicKey, "anthropic-version": "2023-06-01" }, body: JSON.stringify({ model: m, max_tokens: 5, messages: [{ role: "user", content: "ok" }] }) });
+        const j = await r.json().catch(() => ({})); out.anthropic[m] = r.ok ? "OK" : `BŁĄD ${r.status}: ${(j.error && j.error.message) || ""}`; } catch (e) { out.anthropic[m] = "BŁĄD połączenia: " + e.message; }
+    }
+    if (c.provider === "gemini") { if (!c.geminiKey) out.image[c.geminiModel] = "BRAK GEMINI_API_KEY"; else try { const r = await fetch(`${c.geminiBase}/v1beta/models/${encodeURIComponent(c.geminiModel)}`, { headers: { "x-goog-api-key": c.geminiKey } }); const j = await r.json().catch(() => ({})); out.image[c.geminiModel] = r.ok ? "OK" : `BŁĄD ${r.status}: ${(j.error && j.error.message) || ""}`; } catch (e) { out.image[c.geminiModel] = "BŁĄD połączenia: " + e.message; } }
+    else { if (!c.openaiKey) out.image[c.openaiModel] = "BRAK OPENAI_API_KEY"; else try { const r = await fetch(`${c.openaiBase}/v1/models/${encodeURIComponent(c.openaiModel)}`, { headers: { authorization: "Bearer " + c.openaiKey } }); const j = await r.json().catch(() => ({})); out.image[c.openaiModel] = r.ok ? "OK" : `BŁĄD ${r.status}: ${(j.error && j.error.message) || ""}`; } catch (e) { out.image[c.openaiModel] = "BŁĄD połączenia: " + e.message; } }
+    return { status: 200, json: out };
+  }
   if (name === "health") return { status: 200, json: { ok: true, text: !!c.anthropicKey, image: c.provider === "gemini" ? !!c.geminiKey : !!c.openaiKey, provider: c.provider, auth: !!c.password, limits: { images: c.dailyImages } } };
   if (method !== "POST") return err(405, "method", "Użyj POST");
   if (c.password && headers["x-app-password"] !== c.password) return err(401, "auth", "Błędne hasło aplikacji");
@@ -63,6 +75,7 @@ http.createServer(async (req, res) => {
   if (url.pathname.startsWith("/api/")) {
     let raw = ""; if (req.method === "POST") { for await (const ch of req) { raw += ch; if (raw.length > 25e6) { res.writeHead(413).end(); return; } } }
     let body = {}; try { body = raw ? JSON.parse(raw) : {}; } catch { }
+    if (url.searchParams.get("test")) body = { __test: true, __pass: url.searchParams.get("pass") || "" };
     const out = await handle(url.pathname.slice(5), req.method, body, req.headers);
     res.writeHead(out.status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(out.json)); return;
   }
